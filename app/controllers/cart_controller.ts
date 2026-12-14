@@ -5,6 +5,9 @@ import Order from '#models/order'
 import OrderItem from '#models/order_item'
 import ActivationCode from '#models/activation_code'
 import { randomBytes } from 'node:crypto'
+import db from '@adonisjs/lucid/services/db'
+import { addToCartValidator } from '#validators/cart'
+import logger from '@adonisjs/core/services/logger'
 
 export default class CartController {
   public async index({ view, auth }: HttpContext) {
@@ -32,8 +35,7 @@ export default class CartController {
     if (user.isAdmin) {
       return response.redirect().toRoute('home')
     }
-    const productId = request.input('productId')
-    const quantity = Number(request.input('quantity', 1))
+    const { productId, quantity = 1 } = await request.validateUsing(addToCartValidator)
 
     const existingItem = await CartItem.query()
       .where('user_id', user.id)
@@ -83,69 +85,60 @@ export default class CartController {
       session.flash('error', 'Seu carrinho está vazio.')
       return response.redirect().back()
     }
-    let order: any = null
-    const productsMap: Record<number, Product> = {}
-    const updatedProducts: Array<{ product: Product; quantity: number }> = []
-
     try {
-      let total = 0
-      for (const item of items) {
-        const product = await Product.findOrFail(item.productId)
-        productsMap[item.productId] = product
-        total += product.price * item.quantity
-      }
-
-      order = await Order.create({ userId: user.id, total })
-
-      for (const item of items) {
-        const product = productsMap[item.productId]
-        const orderItem = await OrderItem.create({
-          orderId: order.id,
-          productId: product.id,
-          quantity: item.quantity,
-          unitPrice: product.price,
-        })
-
-        product.salesCount = (product.salesCount || 0) + item.quantity
-        await product.save()
-        updatedProducts.push({ product, quantity: item.quantity })
-
-        for (let i = 0; i < item.quantity; i++) {
-          const buf = randomBytes(4).toString('hex').toUpperCase()
-          const code = `LAB-${buf.slice(0, 4)}-${buf.slice(4, 8)}`
-          await ActivationCode.create({
-            code,
-            userId: user.id,
-            productId: product.id,
-            orderId: order.id,
-            orderItemId: orderItem.id,
-            used: false,
-          })
+      // Tudo dentro de uma transação: se qualquer passo falhar, nada é gravado
+      await db.transaction(async (trx) => {
+        const products = new Map<number, Product>()
+        let total = 0
+        for (const item of items) {
+          const product = await Product.findOrFail(item.productId, { client: trx })
+          products.set(item.productId, product)
+          total += product.price * item.quantity
         }
-      }
 
-      await CartItem.query().where('user_id', user.id).delete()
+        const order = await Order.create({ userId: user.id, total }, { client: trx })
 
-      session.flash('success', 'Compra realizada com sucesso! Seus jogos estão na sua biblioteca.')
-      return response.redirect().toRoute('orders.index')
+        for (const item of items) {
+          const product = products.get(item.productId)!
+          const orderItem = await OrderItem.create(
+            {
+              orderId: order.id,
+              productId: product.id,
+              quantity: item.quantity,
+              unitPrice: product.price,
+            },
+            { client: trx }
+          )
+
+          product.salesCount = (product.salesCount || 0) + item.quantity
+          await product.save()
+
+          for (let i = 0; i < item.quantity; i++) {
+            const buf = randomBytes(4).toString('hex').toUpperCase()
+            await ActivationCode.create(
+              {
+                code: `LAB-${buf.slice(0, 4)}-${buf.slice(4, 8)}`,
+                userId: user.id,
+                productId: product.id,
+                orderId: order.id,
+                orderItemId: orderItem.id,
+                used: false,
+              },
+              { client: trx }
+            )
+          }
+        }
+
+        await CartItem.query({ client: trx }).where('user_id', user.id).delete()
+      })
     } catch (error) {
-      try {
-        if (order) {
-          await ActivationCode.query().where('order_id', order.id).delete()
-          await OrderItem.query().where('order_id', order.id).delete()
-          await Order.query().where('id', order.id).delete()
-        }
-
-        for (const upd of updatedProducts) {
-          upd.product.salesCount = (upd.product.salesCount || 0) - upd.quantity
-          if (upd.product.salesCount < 0) upd.product.salesCount = 0
-          await upd.product.save()
-        }
-      } catch (cleanupError) {}
-
+      logger.error({ err: error }, 'Falha no checkout')
       session.flash('error', 'Ocorreu um erro ao processar sua compra. Tente novamente.')
       return response.redirect().toRoute('cart.index')
     }
+
+    session.flash('success', 'Compra realizada com sucesso! Seus jogos estão na sua biblioteca.')
+    return response.redirect().toRoute('orders.index')
   }
 
   public async history({ view, auth, request }: HttpContext) {

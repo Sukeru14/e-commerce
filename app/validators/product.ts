@@ -3,7 +3,7 @@ import vine from '@vinejs/vine'
 export const createProductValidator = vine.compile(
   vine.object({
     name: vine.string().trim().minLength(3).maxLength(255),
-    price: vine.number(),
+    price: vine.number().min(0),
     description: vine.string().minLength(3).trim(),
     image: vine.file({
       size: '2mb',
@@ -19,7 +19,7 @@ export const createProductValidator = vine.compile(
 export const updateProductValidator = vine.compile(
   vine.object({
     name: vine.string().trim().minLength(3).maxLength(255).optional(),
-    price: vine.number().optional(),
+    price: vine.number().min(0).optional(),
     description: vine.string().minLength(3).trim().optional(),
     image: vine
       .file({

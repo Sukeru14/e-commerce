@@ -1,5 +1,5 @@
 {
-  "name": "labor",
+  "name": "labor-game-store",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "start": "node bin/server.js",
     "build": "node ace build",
     "dev": "node ace serve --hmr",
-    "reset-db": "pwsh -Command \"Remove-Item './tmp/db.sqlite3' -Force -ErrorAction SilentlyContinue; if (Test-Path './tmp/uploads'){ Remove-Item './tmp/uploads/*' -Recurse -Force -ErrorAction SilentlyContinue }; node ace migration:run; node ace db:seed\"",
+    "reset-db": "node ace migration:fresh --seed",
     "test": "node ace test",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -37,6 +37,7 @@
     "@adonisjs/eslint-config": "^2.0.0",
     "@adonisjs/prettier-config": "^1.4.4",
     "@adonisjs/tsconfig": "^1.4.0",
+    "@japa/api-client": "^3.2.1",
     "@japa/assert": "^4.0.1",
     "@japa/plugin-adonisjs": "^4.0.0",
     "@japa/runner": "^4.2.0",
