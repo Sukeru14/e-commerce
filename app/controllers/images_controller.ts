@@ -5,13 +5,12 @@ import Image from '#models/image'
 
 export default class ImagesController {
   public async show({ params, response }: HttpContext) {
-    const image = await Image.query().where('name', params.name)
-
-    if (image) {
-      const imagePath = app.makePath('tmp/uploads', params.name)
-      return response.download(imagePath)
+    // Só serve arquivos que estão cadastrados no banco
+    const image = await Image.findBy('name', params.name)
+    if (!image) {
+      return response.notFound('Imagem não encontrada')
     }
 
-    return response.status(404)
+    return response.download(app.makePath('tmp/uploads', image.name))
   }
 }
